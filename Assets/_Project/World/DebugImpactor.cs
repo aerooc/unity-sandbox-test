@@ -8,6 +8,11 @@ public class DebugImpactor : MonoBehaviour
     [SerializeField] private float impactRadius = 1f;
     [SerializeField] private LayerMask hitLayers = ~0;
 
+    [Header("Folyamatos lövés")]
+    [SerializeField, Tooltip("Hány lövés másodpercenként nyomva tartva.")]
+    private float fireRate = 8f;
+    private float nextFireTime;
+
     private Camera cam;
 
     private void Awake()
@@ -19,7 +24,9 @@ public class DebugImpactor : MonoBehaviour
 
     private void Update()
     {
-        if (!Input.GetMouseButtonDown(0) || Cursor.lockState != CursorLockMode.Locked) return;
+        if (!Input.GetMouseButton(0) || Cursor.lockState != CursorLockMode.Locked) return;
+        if (Time.time < nextFireTime) return;
+        nextFireTime = Time.time + (1f / Mathf.Max(0.1f, fireRate));
 
         // Sugár a kamera (képernyő) közepéből.
         Ray ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
