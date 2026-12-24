@@ -30,8 +30,11 @@ public class DestructibleFragment : MonoBehaviour, IDestructible
     private readonly List<Vector3> normals = new List<Vector3>(1 << 11);
     private readonly List<Vector4> tangents = new List<Vector4>(1 << 11);
     private readonly List<Vector2> uvs = new List<Vector2>(1 << 11);
+    private readonly List<Color> colors = new List<Color>(1 << 11);
     private readonly List<int> triangles = new List<int>(1 << 12);
     private readonly List<int> innerTriangles = new List<int>(1 << 11);
+    private readonly Dictionary<Vector3Int, Vector3> normalSums = new Dictionary<Vector3Int, Vector3>(1 << 10);
+    private readonly HashSet<int> innerVerts = new HashSet<int>();
     private readonly Vector3[] edgePos = new Vector3[12];
     private readonly float[] edgeT = new float[12];
     private readonly int[] edgeGrid = new int[36];
@@ -275,6 +278,7 @@ public class DestructibleFragment : MonoBehaviour, IDestructible
         normals.Clear();
         tangents.Clear();
         uvs.Clear();
+        colors.Clear();
         triangles.Clear();
         innerTriangles.Clear();
 
@@ -296,14 +300,14 @@ public class DestructibleFragment : MonoBehaviour, IDestructible
         }
 
         mesh.Clear();
+        SmoothInnerNormals();
         mesh.SetVertices(vertices);
         mesh.SetNormals(normals);
         mesh.SetTangents(tangents);
         mesh.SetUVs(0, uvs);
-        mesh.subMeshCount = 2;
+        mesh.SetColors(colors);
+        mesh.subMeshCount = 1;
         mesh.SetTriangles(triangles, 0);
-        mesh.SetTriangles(innerTriangles, 1);
-        mesh.RecalculateBounds();
 
         if (col != null)
         {
@@ -382,21 +386,30 @@ public class DestructibleFragment : MonoBehaviour, IDestructible
             if (Vector3.Dot(geo, refN) < 0f) { int tmp = e1; e1 = e2; e2 = tmp; geo = -geo; }
 
             Vector3 flatNormal = geo.normalized;
-            AddFlatVertex(e0, proj, flatNormal);
-            AddFlatVertex(e1, proj, flatNormal);
-            AddFlatVertex(e2, proj, flatNormal);
+            AddFlatVertex(e0, proj, GetBlendedNormal(e0, flatNormal));
+            AddFlatVertex(e1, proj, GetBlendedNormal(e1, flatNormal));
+            AddFlatVertex(e2, proj, GetBlendedNormal(e2, flatNormal));
 
-            Vector3 triCenter = (edgePos[e0] + edgePos[e1] + edgePos[e2]) / 3f;
-            float distToSurface = Mathf.Min(
-                (boundsExtents.x - Mathf.Abs(triCenter.x - boundsCenter.x)) * worldScale.x,
-                Mathf.Min(
-                    (boundsExtents.y - Mathf.Abs(triCenter.y - boundsCenter.y)) * worldScale.y,
-                    (boundsExtents.z - Mathf.Abs(triCenter.z - boundsCenter.z)) * worldScale.z));
-
-            List<int> targetTris = distToSurface <= surfaceEpsilon ? triangles : innerTriangles;
             int baseIdx = vertices.Count - 3;
-            targetTris.Add(baseIdx); targetTris.Add(baseIdx + 1); targetTris.Add(baseIdx + 2);
+            triangles.Add(baseIdx);
+            triangles.Add(baseIdx + 1);
+            triangles.Add(baseIdx + 2);
         }
+    }
+
+    private Vector3 GetBlendedNormal(int e, Vector3 flatNormal)
+    {
+        Vector3 pos = edgePos[e];
+        float dX = (boundsExtents.x - Mathf.Abs(pos.x - boundsCenter.x)) * worldScale.x;
+        float dY = (boundsExtents.y - Mathf.Abs(pos.y - boundsCenter.y)) * worldScale.y;
+        float dZ = (boundsExtents.z - Mathf.Abs(pos.z - boundsCenter.z)) * worldScale.z;
+        float dMin = Mathf.Min(dX, Mathf.Min(dY, dZ));
+
+        float maxAxisN = Mathf.Max(Mathf.Abs(flatNormal.x), Mathf.Max(Mathf.Abs(flatNormal.y), Mathf.Abs(flatNormal.z)));
+        if (dMin <= surfaceEpsilon && maxAxisN > 0.98f)
+            return flatNormal;
+
+        return SampleOutwardNormal(e);
     }
 
     private void AddFlatVertex(int e, int proj, Vector3 n)
@@ -420,10 +433,74 @@ public class DestructibleFragment : MonoBehaviour, IDestructible
         normals.Add(n);
         tangents.Add(new Vector4(tan.x, tan.y, tan.z, w));
         uvs.Add(uv);
+
+        float dX = (boundsExtents.x - Mathf.Abs(pos.x - boundsCenter.x)) * worldScale.x;
+        float dY = (boundsExtents.y - Mathf.Abs(pos.y - boundsCenter.y)) * worldScale.y;
+        float dZ = (boundsExtents.z - Mathf.Abs(pos.z - boundsCenter.z)) * worldScale.z;
+        float dMin = Mathf.Min(dX, Mathf.Min(dY, dZ));
+
+        float edgeBand = Mathf.Max(cellLocal.x * worldScale.x, Mathf.Max(cellLocal.y * worldScale.y, cellLocal.z * worldScale.z)) * 1.15f;
+        int facesNear = (dX <= edgeBand ? 1 : 0) + (dY <= edgeBand ? 1 : 0) + (dZ <= edgeBand ? 1 : 0);
+     
+        float damage = facesNear >= 2 ? 0f : Mathf.InverseLerp(surfaceEpsilon * 0.1f, surfaceEpsilon * 1.5f, dMin);
+        float core = 0f;
+        colors.Add(new Color(damage, core, 0f, 1f));
     }
 
     private void OnDestroy()
     {
         if (mesh != null) Destroy(mesh);
+    }
+
+    private void SmoothInnerNormals()
+    {
+        if (innerTriangles.Count == 0) return;
+
+        normalSums.Clear();
+        innerVerts.Clear();
+
+        for (int i = 0; i < innerTriangles.Count; i += 3)
+        {
+            int i0 = innerTriangles[i];
+            int i1 = innerTriangles[i + 1];
+            int i2 = innerTriangles[i + 2];
+
+            Vector3 v0 = vertices[i0];
+            Vector3 v1 = vertices[i1];
+            Vector3 v2 = vertices[i2];
+
+            Vector3 weightedN = Vector3.Cross(v1 - v0, v2 - v0);
+
+            AddWeightedNormal(Quantize(v0), weightedN);
+            AddWeightedNormal(Quantize(v1), weightedN);
+            AddWeightedNormal(Quantize(v2), weightedN);
+
+            innerVerts.Add(i0);
+            innerVerts.Add(i1);
+            innerVerts.Add(i2);
+        }
+
+        foreach (int idx in innerVerts)
+        {
+            if (normalSums.TryGetValue(Quantize(vertices[idx]), out Vector3 sum) && sum.sqrMagnitude > 1e-12f)
+                normals[idx] = sum.normalized;
+        }
+    }
+
+    private static Vector3Int Quantize(Vector3 v)
+    {
+        const float scale = 10000f;
+        return new Vector3Int(
+            Mathf.RoundToInt(v.x * scale),
+            Mathf.RoundToInt(v.y * scale),
+            Mathf.RoundToInt(v.z * scale));
+    }
+
+    private void AddWeightedNormal(Vector3Int key, Vector3 n)
+    {
+        if (normalSums.TryGetValue(key, out Vector3 existing))
+            normalSums[key] = existing + n;
+        else
+            normalSums[key] = n;
     }
 }

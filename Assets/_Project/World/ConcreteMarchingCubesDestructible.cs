@@ -75,6 +75,9 @@ public class ConcreteMarchingCubesDestructible : MonoBehaviour, IDestructible
     [SerializeField] private int variantCount = 6;
     [SerializeField] private int maxDebrisCount = 350;
     private readonly Queue<GameObject> debrisQueue = new Queue<GameObject>();
+    [SerializeField, Range(0.1f, 1.2f)] private float impactCoreScale = 0.55f;
+    [SerializeField] private int maxImpactCores = 64;
+    private readonly List<Vector4> impactCores = new List<Vector4>(64); // xyz = localCenter, w = sugár méterben
 
     [SerializeField]
     private DebrisLayer slabs = new DebrisLayer
@@ -459,8 +462,11 @@ public class ConcreteMarchingCubesDestructible : MonoBehaviour, IDestructible
     private readonly List<Vector3> normals = new List<Vector3>(1 << 14);
     private readonly List<Vector4> tangents = new List<Vector4>(1 << 14);
     private readonly List<Vector2> uvs = new List<Vector2>(1 << 14);
+    private readonly List<Color> colors = new List<Color>(1 << 14);
     private readonly List<int> triangles = new List<int>(1 << 15);
     private readonly List<int> innerTriangles = new List<int>(1 << 14);
+    private readonly Dictionary<Vector3Int, Vector3> normalSums = new Dictionary<Vector3Int, Vector3>(1 << 12);
+    private readonly HashSet<int> innerVerts = new HashSet<int>();
 
     // cellánkénti él-adatok (12 él)
     private readonly Vector3[] edgePos = new Vector3[12];
@@ -526,6 +532,7 @@ public class ConcreteMarchingCubesDestructible : MonoBehaviour, IDestructible
         chunkVariants = new Mesh[Mathf.Max(1, variantCount)];
         for (int i = 0; i < chunkVariants.Length; i++) chunkVariants[i] = BuildChunkMesh();
 
+        impactCores.Clear();
         InitDensity();
         RebuildDirtyChunks();
     }
@@ -688,7 +695,7 @@ public class ConcreteMarchingCubesDestructible : MonoBehaviour, IDestructible
 
     /// <summary>Zajos gömb kivonása a mezőből (csak csökkenthet, ezért a padding levegő marad).
     /// Minden ténylegesen megváltozott mintapontnál megjelöli az érintett chunkokat.</summary>
-    private bool CarveSphere(Vector3 localCenter, float radiusWorld)
+    private bool CarveSphere(Vector3 localCenter, Vector3 localNormal, float radiusWorld)
     {
         float rMax = radiusWorld * (1f + edgeNoise);
         Vector3 g = new Vector3(
@@ -713,7 +720,11 @@ public class ConcreteMarchingCubesDestructible : MonoBehaviour, IDestructible
         for (int x = x0; x <= x1; x++)
         {
             Vector3 d = Vector3.Scale(SamplePos(x, y, z) - localCenter, worldScale); // méterben
-            float dist = d.magnitude;
+            // Mélység lapítása a normál mentén (2.2 = kb. feleolyan mély, de ugyanolyan széles spall)
+            const float depthSquash = 2.2f;
+            float alongNormal = Vector3.Dot(d, localNormal);
+            Vector3 dFlattened = d + localNormal * (alongNormal * (depthSquash - 1f));
+            float dist = dFlattened.magnitude;
 
             float rn = radiusWorld;
             if (edgeNoise > 0f)
@@ -736,13 +747,17 @@ public class ConcreteMarchingCubesDestructible : MonoBehaviour, IDestructible
 
     // ------------------------------------------------------------------ IDestructible
 
-    public void ApplyImpact(Vector3 point, Vector3 normal, float force, float radius)
+public void ApplyImpact(Vector3 point, Vector3 normal, float force, float radius)
     {
         float holeRadius = radius * holeRadiusScale;
         Vector3 craterCenterWorld = point - normal * (holeRadius * craterInset);
         Vector3 localCenter = transform.InverseTransformPoint(craterCenterWorld);
+        Vector3 localNormal = transform.InverseTransformDirection(normal).normalized;
 
-        CarveSphere(localCenter, holeRadius);
+        CarveSphere(localCenter, localNormal, holeRadius);
+
+        if (impactCores.Count >= maxImpactCores) impactCores.RemoveAt(0);
+        impactCores.Add(new Vector4(localCenter.x, localCenter.y, localCenter.z, holeRadius * impactCoreScale));
 
         SpawnLayer(slabs, point, normal, force, radius);
         SpawnLayer(crumbs, point, normal, force, radius);
@@ -770,6 +785,7 @@ public class ConcreteMarchingCubesDestructible : MonoBehaviour, IDestructible
         normals.Clear();
         tangents.Clear();
         uvs.Clear();
+        colors.Clear();
         triangles.Clear();
         innerTriangles.Clear();
 
@@ -846,22 +862,14 @@ public class ConcreteMarchingCubesDestructible : MonoBehaviour, IDestructible
             }
 
             Vector3 flatNormal = geo.normalized;
-            AddFlatVertex(e0, proj, flatNormal);
-            AddFlatVertex(e1, proj, flatNormal);
-            AddFlatVertex(e2, proj, flatNormal);
+            AddFlatVertex(e0, proj, GetBlendedNormal(e0, flatNormal));
+            AddFlatVertex(e1, proj, GetBlendedNormal(e1, flatNormal));
+            AddFlatVertex(e2, proj, GetBlendedNormal(e2, flatNormal));
 
-            Vector3 triCenter = (edgePos[e0] + edgePos[e1] + edgePos[e2]) / 3f;
-            float distToSurface = Mathf.Min(
-                (boundsExtents.x - Mathf.Abs(triCenter.x - boundsCenter.x)) * worldScale.x,
-                Mathf.Min(
-                    (boundsExtents.y - Mathf.Abs(triCenter.y - boundsCenter.y)) * worldScale.y,
-                    (boundsExtents.z - Mathf.Abs(triCenter.z - boundsCenter.z)) * worldScale.z));
-
-            List<int> targetTris = distToSurface <= surfaceEpsilon ? triangles : innerTriangles;
             int baseIdx = vertices.Count - 3;
-            targetTris.Add(baseIdx);
-            targetTris.Add(baseIdx + 1);
-            targetTris.Add(baseIdx + 2);
+            triangles.Add(baseIdx);
+            triangles.Add(baseIdx + 1);
+            triangles.Add(baseIdx + 2);
         }
     }
 
@@ -886,14 +894,14 @@ public class ConcreteMarchingCubesDestructible : MonoBehaviour, IDestructible
         Mesh m = chunk.mesh;
         m.Clear();
         m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+        SmoothInnerNormals();
         m.SetVertices(vertices);
         m.SetNormals(normals);
         m.SetTangents(tangents);
         m.SetUVs(0, uvs);
-        m.subMeshCount = 2;
+        m.SetColors(colors);
+        m.subMeshCount = 1;
         m.SetTriangles(triangles, 0);
-        m.SetTriangles(innerTriangles, 1);
-        m.RecalculateBounds();
 
         chunk.renderer.enabled = true;
 
@@ -911,6 +919,21 @@ public class ConcreteMarchingCubesDestructible : MonoBehaviour, IDestructible
         Vector3 g1 = Gradient(px + (axis == 0 ? 1 : 0), py + (axis == 1 ? 1 : 0), pz + (axis == 2 ? 1 : 0));
         Vector3 n = -Vector3.Lerp(g0, g1, edgeT[e]);
         return n.sqrMagnitude > 1e-12f ? n.normalized : Vector3.up;
+    }
+
+    private Vector3 GetBlendedNormal(int e, Vector3 flatNormal)
+    {
+        Vector3 pos = edgePos[e];
+        float dX = (boundsExtents.x - Mathf.Abs(pos.x - boundsCenter.x)) * worldScale.x;
+        float dY = (boundsExtents.y - Mathf.Abs(pos.y - boundsCenter.y)) * worldScale.y;
+        float dZ = (boundsExtents.z - Mathf.Abs(pos.z - boundsCenter.z)) * worldScale.z;
+        float dMin = Mathf.Min(dX, Mathf.Min(dY, dZ));
+
+        float maxAxisN = Mathf.Max(Mathf.Abs(flatNormal.x), Mathf.Max(Mathf.Abs(flatNormal.y), Mathf.Abs(flatNormal.z)));
+        if (dMin <= surfaceEpsilon && maxAxisN > 0.98f)
+            return flatNormal;
+
+        return SampleOutwardNormal(e);
     }
 
     private void AddFlatVertex(int e, int proj, Vector3 n)
@@ -944,6 +967,37 @@ public class ConcreteMarchingCubesDestructible : MonoBehaviour, IDestructible
         normals.Add(n);
         tangents.Add(new Vector4(tan.x, tan.y, tan.z, w));
         uvs.Add(uv);
+
+        float dX = (boundsExtents.x - Mathf.Abs(pos.x - boundsCenter.x)) * worldScale.x;
+        float dY = (boundsExtents.y - Mathf.Abs(pos.y - boundsCenter.y)) * worldScale.y;
+        float dZ = (boundsExtents.z - Mathf.Abs(pos.z - boundsCenter.z)) * worldScale.z;
+        float dMin = Mathf.Min(dX, Mathf.Min(dY, dZ));
+
+        float edgeBand = Mathf.Max(cell.x * worldScale.x, Mathf.Max(cell.y * worldScale.y, cell.z * worldScale.z)) * 1.15f;
+        int facesNear = (dX <= edgeBand ? 1 : 0) + (dY <= edgeBand ? 1 : 0) + (dZ <= edgeBand ? 1 : 0);
+
+        float damage = facesNear >= 2 ? 0f : Mathf.InverseLerp(surfaceEpsilon * 0.1f, surfaceEpsilon * 1.5f, dMin);
+        
+        float core = 0f;
+        if (damage > 0.05f)
+        {
+            for (int i = 0; i < impactCores.Count; i++)
+            {
+                Vector4 ic = impactCores[i];
+                float r = ic.w;
+                float dx = (pos.x - ic.x) * worldScale.x;
+                float dy = (pos.y - ic.y) * worldScale.y;
+                float dz = (pos.z - ic.z) * worldScale.z;
+                float d2 = dx * dx + dy * dy + dz * dz;
+                float r2 = r * r;
+                if (d2 >= r2) continue;
+
+                float c = 1f - d2 / Mathf.Max(0.00001f, r2);
+                if (c > core) core = c;
+            }
+        }
+        
+        colors.Add(new Color(damage, core, 0f, 1f));
     }
 
     // ------------------------------------------------------------------ Törmelék (a sugárhoz skálázva)
@@ -1068,6 +1122,9 @@ public class ConcreteMarchingCubesDestructible : MonoBehaviour, IDestructible
         Mesh m = new Mesh { name = "ConcreteChunk" };
         m.SetVertices(verts);
         m.SetUVs(0, uv);
+        Color[] chunkColors = new Color[verts.Count];
+        for (int i = 0; i < chunkColors.Length; i++) chunkColors[i] = new Color(1f, 0f, 0f, 1f);
+        m.SetColors(chunkColors);
         m.SetTriangles(tris, 0);
         m.RecalculateNormals();
         m.RecalculateBounds();
@@ -1082,5 +1139,57 @@ public class ConcreteMarchingCubesDestructible : MonoBehaviour, IDestructible
         SpawnLayer(slabs, point, normal, force, radius);
         SpawnLayer(crumbs, point, normal, force, radius);
         SpawnLayer(fastChips, point, normal, force, radius);
+    }
+
+    private void SmoothInnerNormals()
+    {
+        if (innerTriangles.Count == 0) return;
+
+        normalSums.Clear();
+        innerVerts.Clear();
+
+        for (int i = 0; i < innerTriangles.Count; i += 3)
+        {
+            int i0 = innerTriangles[i];
+            int i1 = innerTriangles[i + 1];
+            int i2 = innerTriangles[i + 2];
+
+            Vector3 v0 = vertices[i0];
+            Vector3 v1 = vertices[i1];
+            Vector3 v2 = vertices[i2];
+
+            Vector3 weightedN = Vector3.Cross(v1 - v0, v2 - v0);
+
+            AddWeightedNormal(Quantize(v0), weightedN);
+            AddWeightedNormal(Quantize(v1), weightedN);
+            AddWeightedNormal(Quantize(v2), weightedN);
+
+            innerVerts.Add(i0);
+            innerVerts.Add(i1);
+            innerVerts.Add(i2);
+        }
+
+        foreach (int idx in innerVerts)
+        {
+            if (normalSums.TryGetValue(Quantize(vertices[idx]), out Vector3 sum) && sum.sqrMagnitude > 1e-12f)
+                normals[idx] = sum.normalized;
+        }
+    }
+
+    private static Vector3Int Quantize(Vector3 v)
+    {
+        const float scale = 10000f;
+        return new Vector3Int(
+            Mathf.RoundToInt(v.x * scale),
+            Mathf.RoundToInt(v.y * scale),
+            Mathf.RoundToInt(v.z * scale));
+    }
+
+    private void AddWeightedNormal(Vector3Int key, Vector3 n)
+    {
+        if (normalSums.TryGetValue(key, out Vector3 existing))
+            normalSums[key] = existing + n;
+        else
+            normalSums[key] = n;
     }
 }

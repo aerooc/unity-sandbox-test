@@ -376,7 +376,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 31321ba15b8f8eb4c954353edc038b1d, type: 2}
+  - {fileID: 2100000, guid: 4635aca2a595cf34bb4dbe177d1f9324, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -439,11 +439,11 @@ MonoBehaviour:
   cellsPerChunk: 16
   isoLevel: 0
   uvTilesPerMeter: 1
-  innerMaterial: {fileID: 0}
-  surfaceEpsilon: 0.015
+  innerMaterial: {fileID: 2100000, guid: 4635aca2a595cf34bb4dbe177d1f9324, type: 2}
+  surfaceEpsilon: 0.004
   holeRadiusScale: 0.4
   craterInset: 0.2
-  edgeNoise: 0.5
+  edgeNoise: 0.8
   noiseFeatureScale: 0.15
   referenceRadius: 1
   sizeScaleExponent: 0.85
@@ -453,6 +453,8 @@ MonoBehaviour:
   debrisLifetime: 0
   variantCount: 6
   maxDebrisCount: 350
+  impactCoreScale: 0.55
+  maxImpactCores: 64
   slabs:
     minCount: 2
     maxCount: 4
