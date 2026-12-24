@@ -1,0 +1,85 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3b4e2fcef941a2b4db7c04a316799d92, type: 3}
+  m_Name: ConcreteProfile
+  m_EditorClassIdentifier: Assembly-CSharp::DestructibleMaterialProfile
+  outerMaterial: {fileID: 2100000, guid: 4635aca2a595cf34bb4dbe177d1f9324, type: 2}
+  innerMaterial: {fileID: 0}
+  surfaceEpsilon: 0.015
+  uvTilesPerMeter: 1
+  smoothInnerNormals: 0
+  massPerCubicMeter: 2400
+  debrisLayerName: Debris
+  fragmentPrefix: Concrete
+  holeRadiusScale: 0.5
+  fragmentHoleRadiusScale: 0.3
+  craterInset: 0.45
+  depthSquash: 2.3
+  edgeNoise: 0.35
+  noiseFeatureScale: 0.6
+  impactCoreScale: 0.55
+  minCellsForIsland: 1200
+  dustCells: 20
+  minFragments: 2
+  maxFragments: 4
+  cellsPerFragment: 2500
+  fractureRoughness: 0.02
+  fractureNoiseScale: 0.3
+  slabs:
+    minCount: 2
+    maxCount: 4
+    sizeMin: 0.15
+    sizeMax: 0.3
+    flattenAlongNormal: 0.25
+    mass: 1.5
+    speedMultiplier: 0.08
+    spreadAngle: 15
+    torqueStrength: 1.5
+    spawnOffsetRadius: 0.12
+    downwardBias: 0
+    tumbleBias: 0.8
+  crumbs:
+    minCount: 18
+    maxCount: 28
+    sizeMin: 0.04
+    sizeMax: 0.1
+    flattenAlongNormal: 0.7
+    mass: 0.08
+    speedMultiplier: 0.25
+    spreadAngle: 50
+    torqueStrength: 6
+    spawnOffsetRadius: 0.1
+    downwardBias: 0.35
+    tumbleBias: 0
+  fastChips:
+    minCount: 12
+    maxCount: 20
+    sizeMin: 0.02
+    sizeMax: 0.05
+    flattenAlongNormal: 0.35
+    mass: 0.01
+    speedMultiplier: 1.2
+    spreadAngle: 70
+    torqueStrength: 25
+    spawnOffsetRadius: 0.06
+    downwardBias: 0
+    tumbleBias: 0
+  referenceRadius: 1
+  sizeScaleExponent: 0.85
+  countScaleExponent: 0.35
+  minPieceSize: 0.008
+  minPieceMass: 0.0005
+  debrisLifetime: 20
+  variantCount: 6
+  debrisBudget: {fileID: 0}
+  maxDebrisCount: 350
+  staticMinScale: 0.04

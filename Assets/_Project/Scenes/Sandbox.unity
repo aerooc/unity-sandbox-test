@@ -322,7 +322,7 @@ GameObject:
   - component: {fileID: 644266509}
   - component: {fileID: 644266508}
   - component: {fileID: 644266513}
-  - component: {fileID: 644266514}
+  - component: {fileID: 644266512}
   m_Layer: 0
   m_Name: Cube
   m_TagString: Untagged
@@ -423,6 +423,25 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &644266512
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 644266507}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7904bc664baf79f4ea2905f74afe686b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StructuralIntegritySplitter
+  coarseStep: 1
+  minMass: 0.05
+  maxMass: 2000
+  pushSpeed: 0.6
+  downwardBias: 0.5
+  spinSpeed: 0.6
+  fragmentLifetime: 0
 --- !u!114 &644266513
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -432,96 +451,14 @@ MonoBehaviour:
   m_GameObject: {fileID: 644266507}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 8c1e306896bdc724b8ce284840b854c7, type: 3}
+  m_Script: {fileID: 11500000, guid: 1c0099573c4d45f46bc9cfd9630bbdb9, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::ConcreteMarchingCubesDestructible
+  m_EditorClassIdentifier: Assembly-CSharp::MarchingCubesDestructible
+  profile: {fileID: 11400000, guid: 297781a0d417ddb45a4ca5d4acef2309, type: 2}
   chunksPerAxis: 4
   cellsPerChunk: 16
   isoLevel: 0
-  uvTilesPerMeter: 1
-  innerMaterial: {fileID: 2100000, guid: 4635aca2a595cf34bb4dbe177d1f9324, type: 2}
-  surfaceEpsilon: 0.004
-  holeRadiusScale: 0.4
-  craterInset: 0.2
-  edgeNoise: 0.8
-  noiseFeatureScale: 0.15
-  referenceRadius: 1
-  sizeScaleExponent: 0.85
-  countScaleExponent: 0.35
-  minPieceSize: 0.008
-  minPieceMass: 0.0005
-  debrisLifetime: 0
-  variantCount: 6
-  maxDebrisCount: 350
-  impactCoreScale: 0.55
   maxImpactCores: 64
-  slabs:
-    minCount: 2
-    maxCount: 4
-    sizeMin: 0.2
-    sizeMax: 0.35
-    flattenAlongNormal: 0.25
-    mass: 1.5
-    speedMultiplier: 0.25
-    spreadAngle: 15
-    torqueStrength: 1.5
-    spawnOffsetRadius: 0.12
-    downwardBias: 0
-    tumbleBias: 0.8
-  crumbs:
-    minCount: 25
-    maxCount: 40
-    sizeMin: 0.045
-    sizeMax: 0.15
-    flattenAlongNormal: 0.7
-    mass: 0.08
-    speedMultiplier: 0.6
-    spreadAngle: 50
-    torqueStrength: 6
-    spawnOffsetRadius: 0.1
-    downwardBias: 0.5
-    tumbleBias: 0
-  fastChips:
-    minCount: 18
-    maxCount: 30
-    sizeMin: 0.025
-    sizeMax: 0.055
-    flattenAlongNormal: 0.35
-    mass: 0.01
-    speedMultiplier: 2
-    spreadAngle: 70
-    torqueStrength: 25
-    spawnOffsetRadius: 0.06
-    downwardBias: 0
-    tumbleBias: 0
---- !u!114 &644266514
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 644266507}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 940a7886cb1b0af49badbdafa4cd4e65, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::StructuralIntegritySplitter
-  coarseStep: 1
-  minCellsForIsland: 1200
-  dustCells: 20
-  minFragments: 2
-  maxFragments: 4
-  cellsPerFragment: 2500
-  fractureRoughness: 0.02
-  fractureNoiseScale: 0.3
-  debrisLayerName: Debris
-  massPerCubicMeter: 2400
-  minMass: 0.05
-  maxMass: 2000
-  pushSpeed: 0.6
-  downwardBias: 0.5
-  spinSpeed: 0.6
-  fragmentLifetime: 0
 --- !u!1 &688471728
 GameObject:
   m_ObjectHideFlags: 0
