@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 01ca6eed26b93e64b8f5c4b277d54b5e, type: 3}
+  m_Name: AR_Caliber
+  m_EditorClassIdentifier: Assembly-CSharp::CaliberProfile
+  label: "K\xF6zepes"
+  radiusScale: 1
+  forceScale: 1
+  fireRate: 8
+  overrideCrater: 0
+  depthSquash: 2.2
+  craterInset: 0.45
+  edgeNoise: 0.35
+  noiseFeatureScale: 0.6

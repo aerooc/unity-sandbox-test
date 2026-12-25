@@ -1,191 +1,148 @@
-﻿using System;
-using System.IO;
-using System.Linq;
-using Unity.Scripting.LifecycleManagement;
-using UnityEditor;
+﻿using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.UIElements;
+using UnityEditor;
+using System;
 
-[CustomEditor(typeof(Readme))]
-sealed partial class ReadmeEditor : Editor
+namespace UnityTechnologies.ParticlePack
 {
-    const string k_ShowedReadmeSessionStateName = "ReadmeEditor.showedReadme";
-    const string k_ReadmeSourceDirectory = "Assets/TutorialInfo";
-    const string k_ShowedSceneTemplateDialogConfigName = "ReadmeEditor.showedSceneTemplateDialog";
-    const string k_NewSceneMenuItem = "File/New Scene";
-    const string k_SceneTemplateDialogTypeName = "SceneTemplateDialog";
-    const int k_MaxCenteringAttempts = 30;
+[CustomEditor(typeof(Readme))]
+[InitializeOnLoad]
+public class ReadmeEditor : Editor {
+	
+	static string kShowedReadmeSessionStateName = "ReadmeEditor.showedReadme";
+	
+	static float kSpace = 16f;
+	
+	static ReadmeEditor()
+	{
+		EditorApplication.delayCall += SelectReadmeAutomatically;
+	}
+	
+	static void SelectReadmeAutomatically()
+	{
+		if (!SessionState.GetBool(kShowedReadmeSessionStateName, false ))
+		{
+			var readme = SelectReadme();
+			SessionState.SetBool(kShowedReadmeSessionStateName, true);
+			
+			if (readme)
+				readme.loadedLayout = true;
+		}
+	}
 
-    [OnCodeLoaded]
-    static void OnCodeLoaded()
-    {
-        EditorApplication.delayCall += () =>
-        {
-            SelectReadmeOnOpen();
-            ShowSceneTemplateDialogOnFirstOpen();
-        };
-    }
+	[MenuItem("Tutorial/Show Tutorial Instructions")]
+	static Readme SelectReadme()
+	{
+		// Other templates may ship their own "Readme" type, so only accept ours.
+		foreach (var id in AssetDatabase.FindAssets("Readme t:Readme"))
+		{
+			var readme = AssetDatabase.LoadMainAssetAtPath(AssetDatabase.GUIDToAssetPath(id)) as Readme;
+			if (readme == null)
+				continue;
 
-    static void SelectReadmeOnOpen()
-    {
-        if (SessionState.GetBool(k_ShowedReadmeSessionStateName, false))
-            return;
+			Selection.objects = new UnityEngine.Object[]{readme};
 
-        SessionState.SetBool(k_ShowedReadmeSessionStateName, true);
-        SelectReadme();
-    }
+			return readme;
+		}
 
-    static void ShowSceneTemplateDialogOnFirstOpen()
-    {
-        if (Application.isBatchMode)
-            return;
+		Debug.Log("Couldn't find a readme");
+		return null;
+	}
+	
+	protected override void OnHeaderGUI()
+	{
+		var readme = (Readme)target;
+		Init();
+		
+		var iconWidth = Mathf.Min(EditorGUIUtility.currentViewWidth/3f - 20f, 128f);
+		
+		GUILayout.BeginHorizontal("In BigTitle");
+		{
+			GUILayout.Label(readme.icon, GUILayout.Width(iconWidth), GUILayout.Height(iconWidth));
+			GUILayout.Label(readme.title, TitleStyle);
+		}
+		GUILayout.EndHorizontal();
+	}
+	
+	public override void OnInspectorGUI()
+	{
+		var readme = (Readme)target;
+		Init();
+		
+		foreach (var section in readme.sections)
+		{
+			if (!string.IsNullOrEmpty(section.heading))
+			{
+				GUILayout.Label(section.heading, HeadingStyle);
+			}
+			if (!string.IsNullOrEmpty(section.text))
+			{
+				GUILayout.Label(section.text, BodyStyle);
+			}
+			if (!string.IsNullOrEmpty(section.linkText))
+			{
+				if (LinkLabel(new GUIContent(section.linkText)))
+				{
+					Application.OpenURL(section.url);
+				}
+			}
+			GUILayout.Space(kSpace);
+		}
+	}
+	
+	
+	bool m_Initialized;
+	
+	GUIStyle LinkStyle { get { return m_LinkStyle; } }
+	[SerializeField] GUIStyle m_LinkStyle;
+	
+	GUIStyle TitleStyle { get { return m_TitleStyle; } }
+	[SerializeField] GUIStyle m_TitleStyle;
+	
+	GUIStyle HeadingStyle { get { return m_HeadingStyle; } }
+	[SerializeField] GUIStyle m_HeadingStyle;
+	
+	GUIStyle BodyStyle { get { return m_BodyStyle; } }
+	[SerializeField] GUIStyle m_BodyStyle;
+	
+	void Init()
+	{
+		if (m_Initialized)
+			return;
+		m_BodyStyle = new GUIStyle(EditorStyles.label);
+		m_BodyStyle.wordWrap = true;
+		m_BodyStyle.fontSize = 14;
+		
+		m_TitleStyle = new GUIStyle(m_BodyStyle);
+		m_TitleStyle.fontSize = 26;
+		
+		m_HeadingStyle = new GUIStyle(m_BodyStyle);
+		m_HeadingStyle.fontSize = 18 ;
+		
+		m_LinkStyle = new GUIStyle(m_BodyStyle);
+		m_LinkStyle.wordWrap = false;
+		// Match selection color which works nicely for both light and dark skins
+		m_LinkStyle.normal.textColor = new Color (0x00/255f, 0x78/255f, 0xDA/255f, 1f);
+		m_LinkStyle.stretchWidth = false;
+		
+		m_Initialized = true;
+	}
+	
+	bool LinkLabel (GUIContent label, params GUILayoutOption[] options)
+	{
+		var position = GUILayoutUtility.GetRect(label, LinkStyle, options);
 
-        var commandLineArgs = Environment.GetCommandLineArgs();
-        if (commandLineArgs.Contains("-automated"))
-            return;
+		Handles.BeginGUI ();
+		Handles.color = LinkStyle.normal.textColor;
+		Handles.DrawLine (new Vector3(position.xMin, position.yMax), new Vector3(position.xMax, position.yMax));
+		Handles.color = Color.white;
+		Handles.EndGUI ();
 
-        if (EditorUserSettings.GetConfigValue(k_ShowedSceneTemplateDialogConfigName) == "1")
-            return;
+		EditorGUIUtility.AddCursorRect (position, MouseCursor.Link);
 
-        EditorUserSettings.SetConfigValue(k_ShowedSceneTemplateDialogConfigName, "1");
-
-        if (!EditorApplication.ExecuteMenuItem(k_NewSceneMenuItem))
-        {
-            Debug.LogWarning($"Couldn't open the scene template dialog via '{k_NewSceneMenuItem}'");
-            return;
-        }
-
-        if (TryCenterSceneTemplateDialog())
-            return;
-
-        // The dialog may not be laid out on the same frame it's opened, so keep trying to
-        // center it on the main editor window for a few frames.
-        var attempts = 0;
-        void CenterDialogWhenReady()
-        {
-            if (TryCenterSceneTemplateDialog() || ++attempts > k_MaxCenteringAttempts)
-                EditorApplication.update -= CenterDialogWhenReady;
-        }
-
-        EditorApplication.update += CenterDialogWhenReady;
-    }
-
-
-    static bool TryCenterSceneTemplateDialog()
-    {
-        var dialog = FindSceneTemplateDialog();
-        if (dialog != null)
-        {
-            CenterOnMainWindow(dialog);
-            return true;
-        }
-
-        return false;
-    }
-
-    static EditorWindow FindSceneTemplateDialog()
-    {
-        foreach (var window in Resources.FindObjectsOfTypeAll<EditorWindow>())
-            if (window.GetType().Name == k_SceneTemplateDialogTypeName)
-                return window;
-        return null;
-    }
-
-    static void CenterOnMainWindow(EditorWindow window)
-    {
-        var main = EditorGUIUtility.GetMainWindowPosition();
-        var pos = window.position;
-        pos.width = Mathf.Min(pos.width, main.width * 0.9f);
-        pos.height = Mathf.Min(pos.height, main.height * 0.9f);
-        pos.x = main.x + (main.width - pos.width) * 0.5f;
-        pos.y = main.y + (main.height - pos.height) * 0.5f;
-        window.position = pos;
-    }
-
-    static Readme SelectReadme()
-    {
-        var ids = AssetDatabase.FindAssetGUIDs("Readme t:Readme");
-        if (ids.Length != 1)
-        {
-            Debug.LogWarning("Couldn't find a readme");
-            return null;
-        }
-
-        var readmeObject = AssetDatabase.LoadAssetByGUID<Readme>(ids[0]);
-        Selection.activeObject = readmeObject;
-        return readmeObject;
-    }
-
-    static void RemoveTutorial()
-    {
-        if (EditorUtility.DisplayDialog("Remove Readme Assets",
-                                        $"All contents under {k_ReadmeSourceDirectory} will be removed, are you sure you want to proceed?",
-                                        "Proceed",
-                                        "Cancel"))
-        {
-            if (Directory.Exists(k_ReadmeSourceDirectory))
-                AssetDatabase.DeleteAsset(k_ReadmeSourceDirectory);
-            else
-                Debug.LogWarning($"Could not find the Readme folder at {k_ReadmeSourceDirectory}");
-
-            var readmeAsset = SelectReadme();
-            if (readmeAsset != null)
-            {
-                var path = AssetDatabase.GetAssetPath(readmeAsset);
-                AssetDatabase.DeleteAsset(path);
-            }
-
-            AssetDatabase.Refresh();
-        }
-    }
-
-    public override VisualElement CreateInspectorGUI()
-    {
-        var readme = (Readme)target;
-
-        VisualElement root = new();
-        root.styleSheets.Add(readme.commonStyle);
-        root.styleSheets.Add(EditorGUIUtility.isProSkin ? readme.darkStyle : readme.lightStyle);
-
-        VisualElement ChainWithClass(VisualElement created, string className)
-        {
-            created.AddToClassList(className);
-            return created;
-        }
-
-        //Header
-        VisualElement title = new();
-        title.AddToClassList("title");
-        title.Add(ChainWithClass(new Image { image = readme.icon }, "title__icon"));
-        title.Add(ChainWithClass(new Label(readme.title), "title__text"));
-        root.Add(title);
-
-        //Content
-        foreach (var section in readme.sections)
-        {
-            VisualElement part = new();
-            part.AddToClassList("section");
-
-            if (!string.IsNullOrEmpty(section.heading))
-                part.Add(ChainWithClass(new Label(section.heading), "section__header"));
-
-            if (!string.IsNullOrEmpty(section.text))
-                part.Add(ChainWithClass(new Label(section.text), "section__body"));
-
-            if (!string.IsNullOrEmpty(section.linkText))
-            {
-                var link = ChainWithClass(new Label(section.linkText), "section__link");
-                link.RegisterCallback<ClickEvent, string>((_, url) => Application.OpenURL(url), section.url);
-                part.Add(link);
-            }
-
-            root.Add(part);
-        }
-
-        var button = new Button(RemoveTutorial) { text = "Remove Readme Assets" };
-        button.AddToClassList("remove-readme-button");
-        root.Add(button);
-
-        return root;
-    }
+		return GUI.Button (position, label, LinkStyle);
+	}
 }
+}
+
