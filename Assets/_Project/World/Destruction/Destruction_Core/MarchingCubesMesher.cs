@@ -203,12 +203,6 @@ public sealed class MarchingCubesMesher
             float absX = Mathf.Abs(geo.x), absY = Mathf.Abs(geo.y), absZ = Mathf.Abs(geo.z);
             int proj = (absX >= absY && absX >= absZ) ? 0 : (absY >= absZ ? 1 : 2);
 
-            Vector3 refN = SampleOutwardNormal(field, e0) + SampleOutwardNormal(field, e1) + SampleOutwardNormal(field, e2);
-            if (Vector3.Dot(geo, refN) < 0f)
-            {
-                int tmp = e1; e1 = e2; e2 = tmp;
-                geo = -geo;
-            }
 
             Vector3 flatNormal = geo.normalized;
             AddFlatVertex(e0, proj, context.blendNormals ? GetBlendedNormal(field, e0, flatNormal) : flatNormal);

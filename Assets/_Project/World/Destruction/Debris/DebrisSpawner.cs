@@ -24,20 +24,20 @@ public sealed class DebrisSpawner
             if (chunkVariants[i] != null) Object.Destroy(chunkVariants[i]);
     }
 
-    public void SpawnDebrisAt(Vector3 point, Vector3 normal, float force, float radius)
+    public void SpawnDebrisAt(Vector3 point, Vector3 normal, float force, float radius, float countMultiplier = 1f)
     {
         if (disposed) return;
 
-        SpawnLayer(profile.slabs, point, normal, force, radius);
-        SpawnLayer(profile.crumbs, point, normal, force, radius);
-        SpawnLayer(profile.fastChips, point, normal, force, radius);
+        SpawnLayer(profile.slabs, point, normal, force, radius, countMultiplier);
+        SpawnLayer(profile.crumbs, point, normal, force, radius, countMultiplier);
+        SpawnLayer(profile.fastChips, point, normal, force, radius, countMultiplier);
     }
 
-    private void SpawnLayer(in DebrisLayer layer, Vector3 point, Vector3 normal, float force, float radius)
+    private void SpawnLayer(in DebrisLayer layer, Vector3 point, Vector3 normal, float force, float radius, float countMultiplier)
     {
         float rel = Mathf.Clamp(radius / Mathf.Max(0.0001f, profile.referenceRadius), 0.02f, 4f);
         float sizeScale = Mathf.Pow(rel, profile.sizeScaleExponent);
-        float countScale = Mathf.Pow(rel, profile.countScaleExponent);
+        float countScale = Mathf.Pow(rel, profile.countScaleExponent) * countMultiplier;
 
         int floor = layer.minCount > 0 ? 1 : 0;
         int min = Mathf.Max(floor, Mathf.RoundToInt(layer.minCount * countScale));
@@ -98,6 +98,7 @@ public sealed class DebrisSpawner
         body.AddTorque(torqueAxis * layer.torqueStrength, ForceMode.VelocityChange);
 
         piece.AddComponent<DebrisFreezer>();
+        piece.AddComponent<DebrisDustTrail>();
 
         if (profile.debrisLifetime > 0f) Object.Destroy(piece, profile.debrisLifetime);
     }

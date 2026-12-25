@@ -43,6 +43,7 @@ public class DestructibleFragment : MonoBehaviour, IDestructible
         rb.mass = Mathf.Clamp(volume * context.profile.massPerCubicMeter, minMass, maxMass);
         rb.linearDamping = linearDamping;
         rb.angularDamping = angularDamping;
+        go.AddComponent<DebrisDustTrail>();
         return go;
     }
 
@@ -65,16 +66,16 @@ public class DestructibleFragment : MonoBehaviour, IDestructible
         mesh = filter.sharedMesh;
     }
 
-    public void ApplyImpact(Vector3 point, Vector3 normal, float force, float radius)
+    public void ApplyImpact(ImpactData data)
     {
         if (!CanBreak) return;
 
-        float holeRadius = radius * context.profile.fragmentHoleRadiusScale;
+        float holeRadius = data.radius * context.profile.fragmentHoleRadiusScale;
         Vector3 cell = meshing.cell;
         Vector3 extents = meshing.boundsExtents;
 
-        Vector3 localOrigin = transform.InverseTransformPoint(point) + meshing.pivot;
-        Vector3 localDir = transform.InverseTransformDirection(-normal).normalized;
+        Vector3 localOrigin = transform.InverseTransformPoint(data.point) + meshing.pivot;
+        Vector3 localDir = transform.InverseTransformDirection(-data.normal).normalized;
         float step = Mathf.Min(cell.x, Mathf.Min(cell.y, cell.z)) * 0.5f;
         float maxDist = Mathf.Max(extents.x, Mathf.Max(extents.y, extents.z)) * 2f;
 
@@ -100,10 +101,18 @@ public class DestructibleFragment : MonoBehaviour, IDestructible
 
         if (!foundSolid) return;
 
-        Vector3 carveCenter = surfaceHit + localDir * (holeRadius * 0.25f);
-        if (!CarveSphere(carveCenter, holeRadius)) return;
+        // Felülírás nélkül a darabok a korábbi, egyszerű gömböt kapják.
+        CraterShape shape = data.overrideCrater
+            ? CraterShape.Resolve(data, context.profile)
+            : new CraterShape { depthSquash = 1f, craterInset = 0.25f };
 
-        context.debris.SpawnDebrisAt(point, normal, force, radius);
+        // A felületi pont mesh-térben (világléptékben) mért eltolása a kráter középpontjáig.
+        Vector3 scale = meshing.worldScale;
+        Vector3 inward = localDir * (holeRadius * shape.ClampedInset(context.maxInsetSquash));
+        Vector3 carveCenter = surfaceHit + new Vector3(inward.x / scale.x, inward.y / scale.y, inward.z / scale.z);
+        if (!CarveSphere(carveCenter, -localDir, holeRadius, shape)) return;
+
+        context.debris.SpawnDebrisAt(data.point, data.normal, data.force, data.DebrisRadius, data.DebrisAmount);
 
         if (body != null) body.WakeUp();
         dirty = true;
@@ -131,7 +140,7 @@ public class DestructibleFragment : MonoBehaviour, IDestructible
         if (mesh != null) Destroy(mesh);
     }
 
-    private bool CarveSphere(Vector3 hitInParentLocal, float radiusWorld)
+    private bool CarveSphere(Vector3 hitInParentLocal, Vector3 localNormal, float radiusWorld, in CraterShape shape)
     {
         Vector3 cell = meshing.cell;
         Vector3 origin = meshing.origin;
@@ -141,10 +150,11 @@ public class DestructibleFragment : MonoBehaviour, IDestructible
             (hitInParentLocal.x - origin.x) / cell.x,
             (hitInParentLocal.y - origin.y) / cell.y,
             (hitInParentLocal.z - origin.z) / cell.z);
+        float rMax = shape.MaxReach(radiusWorld);
         Vector3 reach = new Vector3(
-            radiusWorld / (scale.x * cell.x),
-            radiusWorld / (scale.y * cell.y),
-            radiusWorld / (scale.z * cell.z));
+            rMax / (scale.x * cell.x),
+            rMax / (scale.y * cell.y),
+            rMax / (scale.z * cell.z));
 
         int x0 = Mathf.Max(1, Mathf.FloorToInt(g.x - reach.x));
         int x1 = Mathf.Min(sx - 2, Mathf.CeilToInt(g.x + reach.x));
@@ -153,6 +163,8 @@ public class DestructibleFragment : MonoBehaviour, IDestructible
         int z0 = Mathf.Max(1, Mathf.FloorToInt(g.z - reach.z));
         int z1 = Mathf.Min(sz - 2, Mathf.CeilToInt(g.z + reach.z));
 
+        Vector3 noiseOffset = CraterShape.RandomNoiseOffset();
+        Quaternion noiseRotation = Random.rotationUniform;
         bool changed = false;
 
         for (int z = z0; z <= z1; z++)
@@ -160,7 +172,7 @@ public class DestructibleFragment : MonoBehaviour, IDestructible
         for (int x = x0; x <= x1; x++)
         {
             Vector3 p = origin + new Vector3(x * cell.x, y * cell.y, z * cell.z);
-            float v = Vector3.Scale(p - hitInParentLocal, scale).magnitude - radiusWorld;
+            float v = shape.Distance(Vector3.Scale(p - hitInParentLocal, scale), localNormal, radiusWorld, noiseRotation, noiseOffset);
             int idx = x + sx * (y + sy * z);
             if (v < sub[idx])
             {

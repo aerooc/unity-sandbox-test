@@ -7,6 +7,7 @@ public sealed class DestructionContext
     public MarchingCubesMesher mesher;
     public DebrisSpawner debris;
     public Material[] materials;
+    public float maxInsetSquash;
 }
 
 [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
@@ -28,6 +29,13 @@ public class MarchingCubesDestructible : MonoBehaviour, IDestructible
     [SerializeField, Range(4, 32)] private int cellsPerChunk = 16;
     [SerializeField] private float isoLevel = 0f;
     [SerializeField] private int maxImpactCores = 64;
+    [SerializeField, Range(0f, 0.5f)] private float integrityCheckInterval = 0.15f;
+    [SerializeField, Range(0.3f, 1.5f), Tooltip("A craterInset * depthSquash felső korlátja. 1 alatt a kráter biztosan megnyitja a felületet.")]
+    private float maxInsetSquash = 0.75f;
+    
+    
+    private float nextIntegrityCheckTime;
+    private bool integrityPending;
 
     private readonly List<Vector4> impactCores = new List<Vector4>(64);
 
@@ -88,7 +96,8 @@ public class MarchingCubesDestructible : MonoBehaviour, IDestructible
             profile = profile,
             mesher = new MarchingCubesMesher(),
             debris = new DebrisSpawner(profile, materials[materials.Length - 1]),
-            materials = materials
+            materials = materials,
+            maxInsetSquash = maxInsetSquash
         };
 
         CreateChunks(parentRenderer);
@@ -107,13 +116,22 @@ public class MarchingCubesDestructible : MonoBehaviour, IDestructible
         context?.debris.Dispose();
     }
 
-    private void LateUpdate()
+        private void LateUpdate(){
+                                    
+    if (anyDirty)
     {
-        if (!anyDirty) return;
-
-        if (splitter != null && splitter.enabled) splitter.CheckIntegrity();
         RebuildDirtyChunks();
+        integrityPending = true;
     }
+
+    if (integrityPending && splitter != null && splitter.enabled && Time.time >= nextIntegrityCheckTime)
+    {
+        integrityPending = false;
+        nextIntegrityCheckTime = Time.time + integrityCheckInterval;
+        splitter.CheckIntegrity();
+        if (anyDirty) RebuildDirtyChunks();
+    }
+}
 
     [ContextMenu("Reset Density Field")]
     private void ResetField()
@@ -122,19 +140,20 @@ public class MarchingCubesDestructible : MonoBehaviour, IDestructible
         RebuildDirtyChunks();
     }
 
-    public void ApplyImpact(Vector3 point, Vector3 normal, float force, float radius)
+    public void ApplyImpact(ImpactData data)
     {
-        float holeRadius = radius * profile.holeRadiusScale;
-        Vector3 craterCenterWorld = point - normal * (holeRadius * profile.craterInset);
+        CraterShape shape = CraterShape.Resolve(data, profile);
+        float holeRadius = data.radius * profile.holeRadiusScale;
+        Vector3 craterCenterWorld = data.point - data.normal * (holeRadius * shape.ClampedInset(maxInsetSquash));
         Vector3 localCenter = transform.InverseTransformPoint(craterCenterWorld);
-        Vector3 localNormal = transform.InverseTransformDirection(normal).normalized;
+        Vector3 localNormal = transform.InverseTransformDirection(data.normal).normalized;
 
-        CarveSphere(localCenter, localNormal, holeRadius);
+        CarveSphere(localCenter, localNormal, holeRadius, shape);
 
         if (impactCores.Count >= maxImpactCores) impactCores.RemoveAt(0);
         impactCores.Add(new Vector4(localCenter.x, localCenter.y, localCenter.z, holeRadius * profile.impactCoreScale));
 
-        context.debris.SpawnDebrisAt(point, normal, force, radius);
+        context.debris.SpawnDebrisAt(data.point, data.normal, data.force, data.DebrisRadius, data.DebrisAmount);
     }
 
     internal MeshingContext CreateMeshingContext()
@@ -303,10 +322,9 @@ public class MarchingCubesDestructible : MonoBehaviour, IDestructible
         MarkAllChunksDirty();
     }
 
-    private void CarveSphere(Vector3 localCenter, Vector3 localNormal, float radiusWorld)
+    private void CarveSphere(Vector3 localCenter, Vector3 localNormal, float radiusWorld, in CraterShape shape)
     {
-        float edgeNoise = profile.edgeNoise;
-        float rMax = radiusWorld * (1f + edgeNoise);
+        float rMax = shape.MaxReach(radiusWorld);
         Vector3 g = new Vector3(
             (localCenter.x - boundsMin.x) / cell.x + 0.5f,
             (localCenter.y - boundsMin.y) / cell.y + 0.5f,
@@ -320,33 +338,57 @@ public class MarchingCubesDestructible : MonoBehaviour, IDestructible
         int y0 = Mathf.Max(1, Mathf.FloorToInt(g.y - reach.y)), y1 = Mathf.Min(N - 2, Mathf.CeilToInt(g.y + reach.y));
         int z0 = Mathf.Max(1, Mathf.FloorToInt(g.z - reach.z)), z1 = Mathf.Min(N - 2, Mathf.CeilToInt(g.z + reach.z));
 
-        Vector3 noiseOffset = new Vector3(Random.Range(100f, 900f), Random.Range(100f, 900f), Random.Range(100f, 900f));
-        float noiseInv = 1f / Mathf.Max(0.0001f, radiusWorld * profile.noiseFeatureScale);
-        float depthSquash = profile.depthSquash;
+        Vector3 noiseOffset = CraterShape.RandomNoiseOffset();
+        Quaternion noiseRotation = Random.rotationUniform;
 
         for (int z = z0; z <= z1; z++)
         for (int y = y0; y <= y1; y++)
         for (int x = x0; x <= x1; x++)
         {
             Vector3 d = Vector3.Scale(SamplePosition(x, y, z) - localCenter, worldScale);
-            float alongNormal = Vector3.Dot(d, localNormal);
-            Vector3 dFlattened = d + localNormal * (alongNormal * (depthSquash - 1f));
-            float dist = dFlattened.magnitude;
-
-            float rn = radiusWorld;
-            if (edgeNoise > 0f)
-            {
-                Vector3 q = d * noiseInv + noiseOffset;
-                float n = (MarchingCubesMesher.Noise3(q) + 0.5f * MarchingCubesMesher.Noise3(q * 2.3f + new Vector3(17.3f, 5.1f, 9.7f))) / 1.5f;
-                rn = radiusWorld * (1f + edgeNoise * Mathf.Clamp((n - 0.5f) * 3f, -1f, 1f));
-            }
-
-            float v = dist - rn;
+            float v = shape.Distance(d, localNormal, radiusWorld, noiseRotation, noiseOffset);
             if (v < density[x, y, z])
             {
                 density[x, y, z] = v;
                 InvalidateSample(x, y, z);
             }
         }
+
+        PruneThinSpikes(x0, x1, y0, y1, z0, z1, 3, 3);
     }
+
+    private void PruneThinSpikes(int x0, int x1, int y0, int y1, int z0, int z1, int minNeighbors, int passes)
+{
+    int px0 = Mathf.Max(1, x0 - 1), px1 = Mathf.Min(N - 2, x1 + 1);
+    int py0 = Mathf.Max(1, y0 - 1), py1 = Mathf.Min(N - 2, y1 + 1);
+    int pz0 = Mathf.Max(1, z0 - 1), pz1 = Mathf.Min(N - 2, z1 + 1);
+    float air = isoLevel - Mathf.Min(cell.x, Mathf.Min(cell.y, cell.z)) * worldScale.x;
+
+    for (int pass = 0; pass < passes; pass++)
+    {
+        bool changed = false;
+        for (int z = pz0; z <= pz1; z++)
+        for (int y = py0; y <= py1; y++)
+        for (int x = px0; x <= px1; x++)
+        {
+            if (density[x, y, z] <= isoLevel) continue;
+
+            int neighbors = 0;
+            if (density[x - 1, y, z] > isoLevel) neighbors++;
+            if (density[x + 1, y, z] > isoLevel) neighbors++;
+            if (density[x, y - 1, z] > isoLevel) neighbors++;
+            if (density[x, y + 1, z] > isoLevel) neighbors++;
+            if (density[x, y, z - 1] > isoLevel) neighbors++;
+            if (density[x, y, z + 1] > isoLevel) neighbors++;
+
+            if (neighbors < minNeighbors)
+            {
+                density[x, y, z] = air;
+                InvalidateSample(x, y, z);
+                changed = true;
+            }
+        }
+        if (!changed) break;
+    }
+}
 }

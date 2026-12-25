@@ -19,6 +19,8 @@ public class StructuralIntegritySplitter : MonoBehaviour
     [SerializeField] private float spinSpeed = 0.6f;
     [Tooltip("Ennyi másodperc után a darab törlődik (0 = soha; a DebrisFreezer külön kezeli a megállást).")]
     [SerializeField] private float fragmentLifetime = 0f;
+    [SerializeField] private PhysicsMaterial fragmentPhysicsMaterial;
+    [SerializeField] private ParticleSystem scrapeParticles;
 
     private readonly IslandFinder islandFinder = new IslandFinder();
     private readonly VoronoiFracture fracture = new VoronoiFracture();
@@ -90,30 +92,47 @@ public class StructuralIntegritySplitter : MonoBehaviour
     }
 
     private void SpawnFragment(in FracturePiece piece, in MeshingContext meshing, float volume, Vector3 outwardMeters)
+{
+    DestructionContext context = target.Context;
+    string prefix = context.profile.fragmentPrefix;
+
+    Mesh mesh = new Mesh { name = prefix + "FragmentMesh" };
+    context.mesher.Apply(mesh);
+
+    Transform parent = target.transform;
+    GameObject go = DestructibleFragment.CreateBody(
+        prefix + "Fragment", context,
+        parent.TransformPoint(meshing.pivot), parent.rotation, parent.localScale,
+        mesh, volume, minMass, maxMass, 0.3f, 1.1f);
+
+    Rigidbody body = go.GetComponent<Rigidbody>();
+    body.collisionDetectionMode = CollisionDetectionMode.Continuous;
+    body.linearDamping = 0.05f;
+    body.angularDamping = 0.4f;
+
+    MeshCollider mc = go.GetComponent<MeshCollider>();
+    if (mc != null && fragmentPhysicsMaterial != null)
     {
-        DestructionContext context = target.Context;
-        string prefix = context.profile.fragmentPrefix;
+        mc.material = fragmentPhysicsMaterial;
+    }
 
-        Mesh mesh = new Mesh { name = prefix + "FragmentMesh" };
-        context.mesher.Apply(mesh);
+    Vector3 outward = outwardMeters.sqrMagnitude > 1e-6f ? parent.rotation * outwardMeters.normalized : Vector3.zero;
+    Vector3 dir = (outward * (1f - downwardBias) + Vector3.down * downwardBias + Random.insideUnitSphere * 0.15f).normalized;
 
-        Transform parent = target.transform;
-        GameObject go = DestructibleFragment.CreateBody(
-            prefix + "Fragment", context,
-            parent.TransformPoint(meshing.pivot), parent.rotation, parent.lossyScale,
-            mesh, volume, minMass, maxMass, 0.3f, 1.5f);
-
-        Rigidbody body = go.GetComponent<Rigidbody>();
-        body.collisionDetectionMode = CollisionDetectionMode.Continuous;
-
-        Vector3 outward = outwardMeters.sqrMagnitude > 1e-8f ? parent.rotation * outwardMeters.normalized : Vector3.zero;
-        Vector3 dir = (outward * (1f - downwardBias) + Vector3.down * downwardBias + Random.insideUnitSphere * 0.15f).normalized;
+    if (pushSpeed > 0f)
         body.AddForce(dir * pushSpeed * Random.Range(0.7f, 1.3f), ForceMode.VelocityChange);
+
+    if (spinSpeed > 0f)
         body.AddTorque(Random.onUnitSphere * spinSpeed, ForceMode.VelocityChange);
 
-        go.AddComponent<DebrisFreezer>();
-        go.AddComponent<DestructibleFragment>().Init(piece.density, piece.sizeX, piece.sizeY, piece.sizeZ, meshing, context, piece.solidCells);
+    if (scrapeParticles != null)
+        go.AddComponent<FragmentScrapeFX>().Init(scrapeParticles);
 
-        if (fragmentLifetime > 0f) Destroy(go, fragmentLifetime);
+
+    go.AddComponent<ChunkScrapeDust>();
+    go.AddComponent<DebrisFreezer>();
+    go.AddComponent<DestructibleFragment>().Init(piece.density, piece.sizeX, piece.sizeY, piece.sizeZ, meshing, context, piece.solidCells);
+
+    if (fragmentLifetime > 0f) Destroy(go, fragmentLifetime);
     }
 }

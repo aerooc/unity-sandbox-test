@@ -26,11 +26,11 @@ MonoBehaviour:
   depthSquash: 2.3
   edgeNoise: 0.35
   noiseFeatureScale: 0.6
-  impactCoreScale: 0.55
+  impactCoreScale: 0.25
   minCellsForIsland: 1200
-  dustCells: 20
-  minFragments: 2
-  maxFragments: 4
+  dustCells: 40
+  minFragments: 1
+  maxFragments: 1
   cellsPerFragment: 2500
   fractureRoughness: 0.02
   fractureNoiseScale: 0.3
